@@ -144,3 +144,7 @@ echo "===== 检查Node版本 ====="
 node -v
 npm -v
 which node
+
+rm -rf files/dts
+rm -rf files/frp
+rm -rf files/golang
