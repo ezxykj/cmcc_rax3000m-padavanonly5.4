@@ -1,0 +1,99 @@
+#!/bin/sh /etc/rc.common
+# ============================================================
+# 静态 ARP 绑定 - 优化版（基于 GuoGuo 2015 原版）
+# 修改点索引：
+#   [1] 新增 TAG / VERBOSE 变量
+#   [2] setup_arp 改名 bind_one
+#   [3] [ "$enabled" -eq "1" ] 改为字符串比较
+#   [4] 新增 ifname 缺省值 br-lan
+#   [5] 空值跳过时写日志（原版静默 return 1）
+#   [6] 新增"接口是否就绪"检查
+#   [7] ip neigh add || change 改为 ip neigh replace
+#   [8] 新增 unbind_one 函数
+#   [9] start_service 中的函数名跟随改名
+#   [10] stop_service 从"全接口 arp off/on"改为按配置精确删除
+#   [11] reload_service 改为增量更新，不再先stop
+#   [12] unbind_one 增加 enabled 判断，和bind逻辑对齐
+#   [13] 日志变量加引号，增加MAC格式校验（可选）
+# ============================================================
+
+START=80
+STOP=20
+USE_PROCD=1
+
+TAG=arpbind
+VERBOSE=1          # 1=记录每条绑定成功；0=只记失败
+
+bind_one() {
+	local cfg="$1"
+	local enabled ipaddr macaddr ifname
+
+	config_get_bool enabled "$cfg" enabled 1
+	[ "$enabled" = "1" ] || return 0
+
+	config_get ipaddr  "$cfg" ipaddr
+	config_get macaddr "$cfg" macaddr
+	config_get ifname  "$cfg" ifname
+
+	ifname=${ifname:-br-lan}
+
+	if [ -z "$ipaddr" ] || [ -z "$macaddr" ]; then
+		logger -t "$TAG" "跳过 $cfg：ipaddr/macaddr 为空"
+		return 0
+	fi
+
+	# MAC格式校验
+	if ! echo "$macaddr" | grep -qE '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$'; then
+		logger -t "$TAG" "跳过 $cfg：MAC地址格式非法 $macaddr"
+		return 0
+	fi
+
+	if ! ip link show dev "$ifname" >/dev/null 2>&1; then
+		logger -t "$TAG" "$ifname 未就绪，暂不绑定 $ipaddr"
+		return 0
+	fi
+
+	if ip neigh replace "$ipaddr" lladdr "$macaddr" nud permanent dev "$ifname" 2>/dev/null; then
+		[ "$VERBOSE" = "1" ] && logger -t "$TAG" "绑定 $ipaddr -> $macaddr @ $ifname"
+	else
+		logger -t "$TAG" "绑定失败 $ipaddr -> $macaddr @ $ifname"
+	fi
+}
+
+unbind_one() {
+	local cfg="$1"
+	local enabled ipaddr ifname
+
+	config_get_bool enabled "$cfg" enabled 1
+	[ "$enabled" = "1" ] || return 0
+
+	config_get ipaddr "$cfg" ipaddr
+	config_get ifname "$cfg" ifname
+	ifname=${ifname:-br-lan}
+
+	[ -n "$ipaddr" ] || return 0
+	if ip neigh del "$ipaddr" dev "$ifname" 2>/dev/null; then
+		[ "$VERBOSE" = "1" ] && logger -t "$TAG" "解除 $ipaddr @ $ifname"
+	fi
+	return 0
+}
+
+start_service() {
+	config_load arpbind
+	config_foreach bind_one arpbind
+}
+
+stop_service() {
+	config_load arpbind
+	config_foreach unbind_one arpbind
+}
+
+# 重点改动：reload 不再stop，只逐条replace，增量更新
+reload_service() {
+	config_load arpbind
+	config_foreach bind_one arpbind
+}
+
+service_triggers() {
+	procd_add_reload_trigger "arpbind"
+}
