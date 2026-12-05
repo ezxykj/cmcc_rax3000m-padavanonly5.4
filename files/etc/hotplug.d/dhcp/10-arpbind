@@ -1,0 +1,9 @@
+#!/bin/sh
+# /etc/hotplug.d/dhcp/10-arpbind
+# 只在新租约add的时候刷新arpbind，续约、下线不处理，下线不会删除ARP绑定
+[ "$ACTION" != "add" ] && exit 0
+[ "$INTERFACE" != "br-lan" ] && exit 0
+
+logger -t arpbind-hotplug "DHCP add，兜底刷新arp静态绑定"
+/etc/init.d/arpbind reload
+exit 0
