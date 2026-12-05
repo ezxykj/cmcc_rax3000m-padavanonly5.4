@@ -139,6 +139,14 @@ TARGET_DEVICES += h3c_nx30pro-112m
 ' target/linux/mediatek/image/mt7981.mk
 mv files/dts/mt7981-h3c-nx30pro-112m.dts target/linux/mediatek/files-5.4/arch/arm64/boot/dts/mediatek/
 
+#arpbind启动脚本修改版
+rm -rf feeds/luci/applications/luci-app-arpbind/root/etc/init.d/arpbind
+mv files/arp/arpbind feeds/luci/applications/luci-app-arpbind/root/etc/init.d
+chmod +x feeds/luci/applications/luci-app-arpbind/root/etc/init.d/arpbind
+
+# hotplug脚本赋予执行权限
+chmod +x files/etc/hotplug.d/dhcp/10-arpbind
+
 rm -rf files/dts
 rm -rf files/frp
 rm -rf files/golang
